@@ -13,7 +13,12 @@
 
 
 #include "Poco/Prometheus/ThreadPoolCollector.h"
+#include "Poco/Prometheus/Exporter.h"
 #include "Poco/Ascii.h"
+#include <array>
+#include <cstddef>
+#include <span>
+#include <vector>
 
 
 using namespace std::string_literals;
@@ -27,7 +32,7 @@ const std::string ThreadPoolCollector::NAME_PREFIX{"poco_threadpool"s};
 
 ThreadPoolCollector::ThreadPoolCollector():
 	Collector(NAME_PREFIX, nullptr),
-	_threadPoolName("default"s),
+	_labelValues{"default"s},
 	_threadPool(Poco::ThreadPool::defaultPool())
 {
 	buildMetrics();
@@ -37,7 +42,7 @@ ThreadPoolCollector::ThreadPoolCollector():
 
 ThreadPoolCollector::ThreadPoolCollector(const Poco::ThreadPool& threadPool):
 	Collector(collectorName(threadPool.name()), nullptr),
-	_threadPoolName(threadPool.name()),
+	_labelValues{threadPool.name()},
 	_threadPool(threadPool)
 {
 	buildMetrics();
@@ -47,7 +52,7 @@ ThreadPoolCollector::ThreadPoolCollector(const Poco::ThreadPool& threadPool):
 
 ThreadPoolCollector::ThreadPoolCollector(const std::string& name, const Poco::ThreadPool& threadPool, Registry* pRegistry):
 	Collector(collectorName(name), nullptr),
-	_threadPoolName(name),
+	_labelValues{name},
 	_threadPool(threadPool)
 {
 	buildMetrics();
@@ -63,13 +68,22 @@ ThreadPoolCollector::~ThreadPoolCollector()
 
 void ThreadPoolCollector::exportTo(Exporter& exporter) const
 {
-	const std::vector<std::string> labelNames{"name"s};
-	const std::vector<std::string> labelValues{_threadPoolName};
+	const std::array pools{this};
+	exportPools(exporter, pools);
+}
 
-	for (const auto& p: _metrics)
+
+void ThreadPoolCollector::exportPools(Exporter& exporter, std::span<const ThreadPoolCollector* const> pools)
+{
+	const std::vector<std::string> labelNames{"name"s};
+	for (std::size_t i = 0; i < pools.front()->_metrics.size(); ++i)
 	{
-		exporter.writeHeader(*p);
-		exporter.writeSample(*p, labelNames, labelValues, p->value(), 0);
+		exporter.writeHeader(*pools.front()->_metrics[i]);
+		for (const auto* pPool: pools)
+		{
+			const auto& metric = *pPool->_metrics[i];
+			exporter.writeSample(metric, labelNames, pPool->_labelValues, metric.value(), 0);
+		}
 	}
 }
 

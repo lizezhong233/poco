@@ -22,6 +22,7 @@
 #include "Poco/Prometheus/CallbackMetric.h"
 #include "Poco/ThreadPool.h"
 #include <memory>
+#include <span>
 #include <vector>
 
 
@@ -36,6 +37,8 @@ class Prometheus_API ThreadPoolCollector: public Collector
 	///
 	/// Metrics have a single label "name" identifying the thread pool.
 	/// The name of the default thread pool is "default".
+	/// A Registry exports these collectors together, with one sample per
+	/// pool under each metric's header.
 	///
 	/// A class derived from ThreadPoolCollector follows the rules for derived
 	/// classes in the Collector documentation.
@@ -68,8 +71,12 @@ protected:
 	static const std::string NAME_PREFIX;
 
 private:
+	friend void Registry::exportTo(Exporter& exporter) const;
+	static void exportPools(Exporter& exporter, std::span<const ThreadPoolCollector* const> pools);
+		/// The group contains at least one collector, all with the same metrics.
+
 	using MetricPtr = std::unique_ptr<CallbackIntGauge>;
-	const std::string _threadPoolName;
+	const std::vector<std::string> _labelValues;
 	const Poco::ThreadPool& _threadPool;
 	std::vector<MetricPtr> _metrics;
 };

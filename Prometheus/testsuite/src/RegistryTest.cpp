@@ -262,6 +262,55 @@ void RegistryTest::testRegisterWithSecondRegistryFails()
 }
 
 
+void RegistryTest::testThreadPoolSamplesGroupedByFamily()
+{
+	Registry registry;
+	Poco::ThreadPool writers("writers"s, 2, 7);
+	Poco::ThreadPool readers("readers"s, 1, 4);
+	ThreadPoolCollector writerCollector(writers.name(), writers, &registry);
+	ThreadPoolCollector readerCollector(readers.name(), readers, nullptr);
+
+	const auto checkExport = [&](bool withReaders)
+	{
+		std::stringstream stream;
+		TextExporter exporter(stream);
+		registry.exportTo(exporter);
+
+		const auto nextLine = [&stream]()
+		{
+			std::string line;
+			std::getline(stream, line);
+			return line;
+		};
+		const auto checkFamily = [&](const std::string& suffix, const std::string& help, int writersValue, int readersValue)
+		{
+			const auto metric = "poco_threadpool_"s + suffix;
+			assertEqual("# HELP "s + metric + " "s + help, nextLine());
+			assertEqual("# TYPE "s + metric + " gauge"s, nextLine());
+			const auto writersSample = metric + "{name=\"writers\"} "s + std::to_string(writersValue);
+			auto first = nextLine();
+			if (withReaders)
+			{
+				const auto readersSample = metric + "{name=\"readers\"} "s + std::to_string(readersValue);
+				auto second = nextLine();
+				if (first == readersSample) std::swap(first, second);
+				assertEqual(readersSample, second);
+			}
+			assertEqual(writersSample, first);
+		};
+
+		checkFamily("max_threads"s, "Maximum number of threads available in the thread pool (capacity)"s, 7, 4);
+		checkFamily("used_threads"s, "Number of currently used threads"s, 0, 0);
+		checkFamily("allocated_threads"s, "Number of currently allocated threads"s, 2, 1);
+		assertTrue (stream.peek() == std::char_traits<char>::eof());
+	};
+
+	checkExport(false);
+	registry.registerCollector(&readerCollector);
+	checkExport(true);
+}
+
+
 void RegistryTest::testConcurrentExportAndDestruction()
 {
 	constexpr int COLLECTOR_COUNT = 100;
@@ -380,6 +429,7 @@ CppUnit::Test* RegistryTest::suite()
 	CppUnit_addTest(pSuite, RegistryTest, testCollectorOutlivesRegistry);
 	CppUnit_addTest(pSuite, RegistryTest, testUnregisteredCollectorCanRegisterElsewhere);
 	CppUnit_addTest(pSuite, RegistryTest, testRegisterWithSecondRegistryFails);
+	CppUnit_addTest(pSuite, RegistryTest, testThreadPoolSamplesGroupedByFamily);
 	CppUnit_addTest(pSuite, RegistryTest, testConcurrentExportAndDestruction);
 	CppUnit_addTest(pSuite, RegistryTest, testConcurrentExportAndDerivedClassDestruction);
 	CppUnit_addTest(pSuite, RegistryTest, testConcurrentExportAndConstruction);

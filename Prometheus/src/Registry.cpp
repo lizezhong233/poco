@@ -14,8 +14,11 @@
 
 #include "Poco/Prometheus/Registry.h"
 #include "Poco/Prometheus/Collector.h"
+#include "Poco/Prometheus/ThreadPoolCollector.h"
 #include "Poco/Exception.h"
 #include "Poco/Bugcheck.h"
+#include <typeinfo>
+#include <vector>
 
 
 using namespace std::string_literals;
@@ -127,9 +130,23 @@ void Registry::exportTo(Exporter& exporter) const
 {
 	Poco::FastMutex::ScopedLock lock(_mutex);
 
-	for (const auto& p: _collectors)
+	std::vector<const ThreadPoolCollector*> pools;
+	for (const auto& [name, pCollector]: _collectors)
 	{
-		p.second->exportTo(exporter);
+		// Derived collectors can supply their own exportTo() implementation.
+		if (typeid(*pCollector) == typeid(ThreadPoolCollector))
+			pools.push_back(static_cast<const ThreadPoolCollector*>(pCollector));
+	}
+
+	auto nextPool = pools.begin();
+	for (const auto& [name, pCollector]: _collectors)
+	{
+		if (nextPool != pools.end() && *nextPool == pCollector)
+		{
+			if (nextPool == pools.begin()) ThreadPoolCollector::exportPools(exporter, pools);
+			++nextPool;
+		}
+		else pCollector->exportTo(exporter);
 	}
 }
 

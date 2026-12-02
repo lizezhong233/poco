@@ -30,6 +30,7 @@ public:
 	void testCollectorOutlivesRegistry();
 	void testUnregisteredCollectorCanRegisterElsewhere();
 	void testRegisterWithSecondRegistryFails();
+	void testThreadPoolSamplesGroupedByFamily();
 	void testConcurrentExportAndDestruction();
 	void testConcurrentExportAndDerivedClassDestruction();
 	void testConcurrentExportAndConstruction();
